@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Атлас Анатомии Человека</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #141a22;
+      --panel-border: #1e2836;
+      --text: #e8eef6;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --skeleton: #efe6d2;
+      --muscles: #c45c4a;
+      --organs: #d97757;
+      --vessels: #e11d48;
+      --nerves: #fbbf24;
+      --skin: #e8b4a0;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    #canvas-container {
+      position: absolute;
+      inset: 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Loading screen */
+    #loader {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      z-index: 100;
+      transition: opacity 0.5s ease, visibility 0.5s;
+    }
+
+    #loader.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 3px solid var(--panel-border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-bottom: 20px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #loader p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    #progress {
+      width: 200px;
+      height: 4px;
+      background: var(--panel-border);
+      border-radius: 2px;
+      margin-top: 16px;
+      overflow: hidden;
+    }
+
+    #progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+
+    /* UI Panel */
+    #ui {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      width: 280px;
+      max-height: calc(100vh - 32px);
+      background: rgba(20, 26, 34, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 20px;
+      z-index: 10;
+      overflow-y: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    #ui h1 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      letter-spacing: -0.02em;
+    }
+
+    #ui .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      margin-top: 16px;
+    }
+
+    .section-title:first-of-type {
+      margin-top: 0;
+    }
+
+    .system-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .system-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.03);
+      cursor: pointer;
+      transition: background 0.15s;
+      user-select: none;
+    }
+
+    .system-item:hover {
+      background: rgba(255,255,255,0.06);
+    }
+
+    .system-item input {
+      display: none;
+    }
+
+    .checkbox {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 2px solid var(--panel-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+
+    .system-item input:checked + .checkbox {
+      border-color: transparent;
+    }
+
+    .system-item input:checked + .checkbox::after {
+      content: '';
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: currentColor;
+    }
+
+    .system-item[data-system="skeleton"] { color: var(--skeleton); }
+    .system-item[data-system="muscles"]  { color: var(--muscles); }
+    .system-item[data-system="organs"]   { color: var(--organs); }
+    .system-item[data-system="vessels"]  { color: var(--vessels); }
+    .system-item[data-system="nerves"]   { color: var(--nerves); }
+    .system-item[data-system="skin"]     { color: var(--skin); }
+
+    .system-item span {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .presets {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .preset-btn {
+      padding: 8px 10px;
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .preset-btn:hover {
+      background: rgba(255,255,255,0.06);
+      border-color: var(--accent);
+    }
+
+    .controls-hint {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--panel-border);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .controls-hint strong {
+      color: var(--text);
+    }
+
+    #attribution {
+      position: absolute;
+      bottom: 12px;
+      right: 16px;
+      font-size: 11px;
+      color: var(--muted);
+      z-index: 10;
+      max-width: 320px;
+      text-align: right;
+      line-height: 1.4;
+      opacity: 0.7;
+    }
+
+    #attribution a {
+      color: var(--accent-hover);
+      text-decoration: none;
+    }
+
+    /* Mobile adjustments */
+    @media (max-width: 600px) {
+      #ui {
+        width: calc(100% - 24px);
+        max-height: 45vh;
+        top: 12px;
+        left: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="loader">
+    <div class="spinner"></div>
+    <p>Загрузка 3D-модели анатомии…</p>
+    <div id="progress"><div id="progress-bar"></div></div>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <div id="ui">
+    <h1>3D Атлас Анатомии</h1>
+    <p class="subtitle">Исследуйте системы человеческого тела</p>
+
+    <div class="section-title">Системы тела</div>
+    <div class="system-list" id="system-list">
+      <label class="system-item" data-system="skeleton">
+        <input type="checkbox" checked data-system="skeleton" />
+        <div class="checkbox"></div>
+        <span>Костный скелет</span>
+      </label>
+      <label class="system-item" data-system="muscles">
+        <input type="checkbox" data-system="muscles" />
+        <div class="checkbox"></div>
+        <span>Мышечная система</span>
+      </label>
+      <label class="system-item" data-system="organs">
+        <input type="checkbox" checked data-system="organs" />
+        <div class="checkbox"></div>
+        <span>Внутренние органы</span>
+      </label>
+      <label class="system-item" data-system="vessels">
+        <input type="checkbox" checked data-system="vessels" />
+        <div class="checkbox"></div>
+        <span>Кровеносная система</span>
+      </label>
+      <label class="system-item" data-system="nerves">
+        <input type="checkbox" checked data-system="nerves" />
+        <div class="checkbox"></div>
+        <span>Нервная система</span>
+      </label>
+      <label class="system-item" data-system="skin">
+        <input type="checkbox" data-system="skin" />
+        <div class="checkbox"></div>
+        <span>Кожа</span>
+      </label>
+    </div>
+
+    <div class="section-title">Быстрые пресеты</div>
+    <div class="presets">
+      <button class="preset-btn" data-preset="skeleton">Только скелет</button>
+      <button class="preset-btn" data-preset="muscles">Мышцы</button>
+      <button class="preset-btn" data-preset="organs">Органы</button>
+      <button class="preset-btn" data-preset="full">Всё вместе</button>
+      <button class="preset-btn" data-preset="vessels">Сосуды</button>
+      <button class="preset-btn" data-preset="nerves">Нервы</button>
+    </div>
+
+    <div class="controls-hint">
+      <strong>Управление:</strong><br>
+      • ЛКМ + движение — вращение<br>
+      • ПКМ + движение — панорама<br>
+      • Колесо / pinch — масштаб
+    </div>
+  </div>
+
+  <div id="attribution">
+    Модель: <a href="https://github.com/MervinR07/open-anatomy-3d" target="_blank" rel="noopener">open-anatomy-3d</a>
+    (CC BY 4.0) · BodyParts3D / HuBMAP / MakeHuman
+  </div>
+
+  <!-- Three.js + addons via import map -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+    // ——— Scene setup ———
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f14);
+    scene.fog = new THREE.Fog(0x0b0f14, 4, 12);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+    camera.position.set(0, 1.2, 2.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.95, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 0.6;
+    controls.maxDistance = 6;
+    controls.maxPolarAngle = Math.PI * 0.95;
+    controls.update();
+
+    // ——— Lights ———
+    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambient);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    keyLight.position.set(3, 5, 4);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xaaccff, 0.45);
+    fillLight.position.set(-3, 2, -2);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffeedd, 0.35);
+    rimLight.position.set(0, 3, -4);
+    scene.add(rimLight);
+
+    // Soft ground plane for reference
+    const groundGeo = new THREE.CircleGeometry(1.5, 64);
+    const groundMat = new THREE.MeshBasicMaterial({
+      color: 0x1a2230,
+      transparent: true,
+      opacity: 0.6,
+      side: THREE.DoubleSide
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0.001;
+    scene.add(ground);
+
+    // ——— System groups ———
+    const systemGroups = {};
+    const SYSTEM_KEYS = ['skin', 'skeleton', 'muscles', 'organs', 'vessels', 'nerves'];
+
+    // Default visibility (matches checkboxes)
+    const visibility = {
+      skin: false,
+      skeleton: true,
+      muscles: false,
+      organs: true,
+      vessels: true,
+      nerves: true
+    };
+
+    // ——— Load model ———
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/open-anatomy-3d@0.1.0/models/anatomy-male.glb';
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    const progressBar = document.getElementById('progress-bar');
+    const loaderEl = document.getElementById('loader');
+
+    loader.load(
+      MODEL_URL,
+      (gltf) => {
+        const model = gltf.scene;
+        model.position.set(0, 0, 0);
+
+        // Collect system groups
+        SYSTEM_KEYS.forEach(key => {
+          const group = model.getObjectByName(key);
+          if (group) {
+            systemGroups[key] = group;
+            group.visible = visibility[key];
+
+            // Improve materials a bit
+            group.traverse((child) => {
+              if (child.isMesh) {
+                child.castShadow = false;
+                child.receiveShadow = false;
+                if (child.material) {
+                  child.material.side = THREE.DoubleSide;
+                  // Slightly increase roughness for more realistic look
+                  if (child.material.roughness !== undefined) {
+                    child.material.roughness = Math.min(child.material.roughness + 0.15, 1);
+                  }
+                }
+              }
+            });
+          }
+        });
+
+        scene.add(model);
+        loaderEl.classList.add('hidden');
+      },
+      (xhr) => {
+        if (xhr.lengthComputable) {
+          const percent = Math.round((xhr.loaded / xhr.total) * 100);
+          progressBar.style.width = percent + '%';
+        }
+      },
+      (error) => {
+        console.error('Ошибка загрузки модели:', error);
+        document.querySelector('#loader p').textContent = 'Ошибка загрузки модели. Проверьте интернет.';
+      }
+    );
+
+    // ——— UI interactions ———
+    document.querySelectorAll('.system-item input').forEach(input => {
+      input.addEventListener('change', () => {
+        const system = input.dataset.system;
+        visibility[system] = input.checked;
+        if (systemGroups[system]) {
+          systemGroups[system].visible = input.checked;
+        }
+      });
+    });
+
+    const presets = {
+      skeleton: { skin: false, skeleton: true,  muscles: false, organs: false, vessels: false, nerves: false },
+      muscles:  { skin: false, skeleton: true,  muscles: true,  organs: false, vessels: false, nerves: false },
+      organs:   { skin: false, skeleton: true,  muscles: false, organs: true,  vessels: true,  nerves: false },
+      vessels:  { skin: false, skeleton: true,  muscles: false, organs: false, vessels: true,  nerves: false },
+      nerves:   { skin: false, skeleton: true,  muscles: false, organs: false, vessels: false, nerves: true  },
+      full:     { skin: false, skeleton: true,  muscles: true,  organs: true,  vessels: true,  nerves: true  }
+    };
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.preset;
+        const preset = presets[name];
+        if (!preset) return;
+
+        Object.keys(preset).forEach(system => {
+          visibility[system] = preset[system];
+          if (systemGroups[system]) {
+            systemGroups[system].visible = preset[system];
+          }
+          // Sync checkbox
+          const checkbox = document.querySelector(`input[data-system="${system}"]`);
+          if (checkbox) checkbox.checked = preset[system];
+        });
+      });
+    });
+
+    // ——— Resize & render loop ———
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
